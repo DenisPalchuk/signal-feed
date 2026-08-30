@@ -735,12 +735,12 @@ duplicate ratio.
 
 ### Task 3: Add D1 schema and persistence layer
 
-- [ ] Define feeds, articles, pipeline_runs and pipeline_locks in handwritten SQL.
-- [ ] Add and review the initial SQL migration.
-- [ ] Implement typed FeedsDao and PipelineRunsDao.
-- [ ] Implement atomic lease DAO.
-- [ ] Implement D1 JSON bulk Article insert and bulk feed outcome update.
-- [ ] Add local D1 integration tests for all constraints and replay cases.
+- [x] Define feeds, articles, pipeline_runs and pipeline_locks in handwritten SQL.
+- [x] Add and review the initial SQL migration.
+- [x] Implement typed FeedsDao and PipelineRunsDao.
+- [x] Implement atomic lease DAO.
+- [x] Implement D1 JSON bulk Article insert and bulk feed outcome update.
+- [x] Add local D1 integration tests for all constraints and replay cases.
 
 Результат: D1 атомарно запрещает повторный `article_key` и хранит run state.
 
