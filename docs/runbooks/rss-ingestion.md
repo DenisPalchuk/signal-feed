@@ -169,3 +169,108 @@ Feed deletion is a soft disable: it leaves existing articles intact. To use a
 different RSS URL, create a new feed and disable the old feed because `rssUrl`
 is immutable after registration. List feeds with the optional `enabled`,
 `limit`, and returned `cursor` query parameters.
+
+## Preview and production rollout
+
+Preview and production use distinct named Wrangler environments and distinct
+D1 databases: `signal-feed-preview` and `signal-feed-production`. Neither
+database identifier nor the admin token belongs in source control. Create both
+databases in the target Cloudflare account, then add the returned
+`database_id` to the matching `env.preview.d1_databases` or
+`env.production.d1_databases` entry in `wrangler.jsonc`. Keep preview cron
+disabled. Both deployment environments initially cap each run at five feeds;
+production enables the 15-minute cron only after the preview checks pass.
+
+Authenticate Wrangler, confirm the active account, and provision each secret
+independently. The commands prompt for values and never put tokens on the
+command line:
+
+```sh
+npx wrangler whoami
+npx wrangler d1 create signal-feed-preview
+npx wrangler d1 create signal-feed-production
+npm run secret:put:preview
+npm run secret:put:production
+```
+
+Before applying a remote migration, inspect the named environment and database
+in the command and verify the pending list. Apply preview first. Do not apply a
+production migration merely because preview succeeded; take a D1 Time Travel
+bookmark and obtain the production rollout approval first.
+
+```sh
+npm run db:migrations:list:preview
+npm run db:migrate:preview
+npm run db:migrations:list:preview
+
+npx wrangler d1 time-travel info signal-feed-production --env production
+npm run db:migrations:list:production
+npm run db:migrate:production
+npm run db:migrations:list:production
+```
+
+Run the local checks and both named-environment bundle inspections before any
+deployment:
+
+```sh
+npm run typecheck
+npm test
+npm run test:integration
+npm ls --depth=0
+npm run db:migrate:local
+npm run deploy:dry-run
+npm run deploy:dry-run:preview
+npm run deploy:dry-run:production
+```
+
+Deploy preview, register three to five feeds covering RSS 2.0, Atom, RDF/RSS
+1.0, and JSON Feed, then trigger a manual poll. Confirm that a replay creates
+zero rows, a new item creates exactly one row, one feed exercises `304`, and a
+broken feed produces `PARTIAL` without blocking the others. Inspect recent
+runs through the API and compare them with D1 counts and Workers Metrics before
+enabling production.
+
+For the production canary, deploy with only the reviewed small feed set, retain
+the five-feed cap, and observe at least 24 hours (96 scheduled intervals).
+Disable cron and redeploy if counters diverge, duplicate rows appear, a memory
+limit is reached, or p95 usage has less than 30% headroom. Never delete article
+rows as part of rollback.
+
+## Canary quota and counter baseline
+
+The automated pre-canary baseline on 2026-08-30 is 55 unit/runtime tests and 19
+local-D1 integration tests passing, with a 406.77 KiB raw / 97.69 KiB gzip
+default-environment bundle. A local zero-feed scheduled smoke run completed as
+`SUCCEEDED` with feeds attempted/succeeded/failed `0/0/0` and items
+received/new/duplicate `0/0/0`. These results prove the local execution path;
+they are not deployed-account telemetry and cannot approve production.
+
+Record the actual preview and production baseline below during the canary. Use
+the latest 24-hour window, note the run count and feed mix, and record p50/p95
+where the Cloudflare dashboard provides them. A blank value blocks rollout.
+
+| Metric | Preview | Production (24 h) |
+| --- | ---: | ---: |
+| Observation window (UTC) | pending | pending |
+| Scheduled/manual runs | pending | pending |
+| Feeds attempted/succeeded/failed | pending | pending |
+| Items received/new/duplicate | pending | pending |
+| CPU time p50/p95 | pending | pending |
+| Wall time p50/p95 | pending | pending |
+| External subrequests/run p95 | pending | pending |
+| D1 rows read/written | pending | pending |
+| D1 queries/chunks per run p95 | pending | pending |
+| Peak response bytes | pending | pending |
+| Memory-limit outcomes | pending | pending |
+
+Counter invariants for every completed run are
+`feeds_attempted = feeds_succeeded + feeds_failed` and
+`items_received = items_new + items_duplicate + invalid_items`. The current
+schema does not persist `invalid_items`, so derive it from the structured run
+log when reconciling a nonzero difference. Duplicate-row verification is a D1
+query, not just the pipeline counter:
+
+```sh
+npx wrangler d1 execute signal-feed-preview --env preview --remote \
+  --command "SELECT article_key, COUNT(*) AS copies FROM articles GROUP BY article_key HAVING copies > 1"
+```
