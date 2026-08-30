@@ -11,9 +11,10 @@
     "db:migrate:local": "wrangler d1 migrations apply signal-feed-local --local",
     "deploy:dry-run": "wrangler deploy --dry-run --outdir dist",
     "dev": "wrangler dev --local",
-    "test": "vitest run tests/runtime",
+    "test": "vitest run tests/unit tests/runtime",
     "test:integration": "vitest run tests/integration",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "types": "wrangler types"
   },
   "dependencies": {
     "feedsmith": "2.9.6"

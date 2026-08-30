@@ -722,14 +722,14 @@ duplicate ratio.
 
 ### Task 2: Create the layered project foundation
 
-- [ ] Add strict TypeScript, minimal npm scripts and the current
+- [x] Add strict TypeScript, minimal npm scripts and the current
   `@cloudflare/vitest-plugin` Workers test integration.
-- [ ] Keep `package.json` within the approved one-production/five-development
+- [x] Keep `package.json` within the approved one-production/five-development
   direct dependency budget.
-- [ ] Add `entities`, `dao`, `services`, `sdk`, `routers`, `init.ts` and `index.ts`.
-- [ ] Add typed config validation and stable application errors.
-- [ ] Add small native route dispatcher plus health/error/request-id wrappers.
-- [ ] Generate Cloudflare binding types with Wrangler.
+- [x] Add `entities`, `dao`, `services`, `sdk`, `routers`, `init.ts` and `index.ts`.
+- [x] Add typed config validation and stable application errors.
+- [x] Add small native route dispatcher plus health/error/request-id wrappers.
+- [x] Generate Cloudflare binding types with Wrangler.
 
 Результат: слои собираются только через composition root и проходят static checks.
 

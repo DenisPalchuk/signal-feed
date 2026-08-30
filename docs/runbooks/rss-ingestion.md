@@ -110,10 +110,11 @@ npm run db:migrate:local
 npm run dev
 curl --fail http://localhost:8787/healthz
 curl --fail http://localhost:8787/cdn-cgi/local/scheduled
-curl --fail -X POST 'http://localhost:8787/__spike/bulk?count=2000'
 ```
 
-The first bulk call returns `inserted: 2000`; an identical replay returns
-`inserted: 0`. Cloudflare also documents `/cdn-cgi/handler/scheduled` for local
-scheduled testing when Wrangler is started with its scheduled-test mode; use
-the route Wrangler prints for the installed CLI version.
+The quota-spike parsing and bulk-insert endpoints were removed from the public
+Worker surface after Phase 0; their reproducible checks remain in `npm test`,
+`npm run test:integration`, and `npm run benchmark`. Cloudflare also documents
+`/cdn-cgi/handler/scheduled` for local scheduled testing when Wrangler is
+started with its scheduled-test mode; use the route Wrangler prints for the
+installed CLI version.
