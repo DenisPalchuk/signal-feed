@@ -4,13 +4,17 @@ import { FeedsDao } from "./dao/feeds.dao";
 import { PipelineLockDao } from "./dao/pipeline-lock.dao";
 import { PipelineRunsDao } from "./dao/pipeline-runs.dao";
 import { createHealthRoutes } from "./routers/health.router";
+import { createFeedRoutes } from "./routers/feeds.router";
+import { withApiAuth } from "./routers/middlewares/auth.middleware";
 import { withErrorHandling } from "./routers/middlewares/errors.middleware";
 import { withRequestId, type FetchHandler } from "./routers/middlewares/request-id.middleware";
+import { createPipelineRoutes } from "./routers/pipeline.router";
 import { createRouteDispatcher } from "./routers/router";
 import { RssClient } from "./sdk/rss/rss.client";
 import { ArticleIngestionService } from "./services/article-ingestion.service";
 import { ArticleNormalizationService } from "./services/article-normalization.service";
 import { FeedPollingService } from "./services/feed-polling.service";
+import { FeedsService } from "./services/feeds.service";
 import { consoleLogger, type Logger } from "./shared/logger";
 
 export type Application = {
@@ -27,8 +31,6 @@ export function createApplication(
   logger: Logger = consoleLogger,
 ): Application {
   const config = loadRuntimeConfig(bindings);
-  const dispatch = createRouteDispatcher([...createHealthRoutes(config)]);
-  const fetch = withRequestId(withErrorHandling(dispatch, logger));
   const articlesDao = new ArticlesDao({ db: bindings.DB });
   const feedsDao = new FeedsDao({ db: bindings.DB });
   const pipelineLockDao = new PipelineLockDao({ db: bindings.DB });
@@ -55,6 +57,15 @@ export function createApplication(
     pollLeaseSeconds: config.pollLeaseSeconds,
     rssClient,
   });
+  const feedsService = new FeedsService({ feedsDao });
+  const dispatch = createRouteDispatcher([
+    ...createHealthRoutes(config),
+    ...createFeedRoutes(feedsService),
+    ...createPipelineRoutes({ feedPollingService, pipelineRunsDao }),
+  ]);
+  const fetch = withRequestId(
+    withErrorHandling(withApiAuth(dispatch, config.adminApiToken), logger),
+  );
 
   return {
     fetch,

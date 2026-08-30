@@ -37,6 +37,12 @@ export type FeedPollFailure = {
 
 export type FeedPollOutcome = FeedPollSuccess | FeedPollFailure;
 
+export type FeedListQuery = {
+  afterId: string | null;
+  enabled: boolean | null;
+  limit: number;
+};
+
 function mapFeed(row: FeedRow): Feed {
   return {
     id: row.id,
@@ -105,6 +111,38 @@ export class FeedsDao {
       .run();
   }
 
+  async createIfAbsent(feed: Feed): Promise<boolean> {
+    const result = await this.#db
+      .prepare(
+        `INSERT INTO feeds (
+          id, name, rss_url, site_url, category, language, source_weight, enabled,
+          etag, last_modified, last_polled_at, last_success_at, error_count,
+          last_error_code, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(rss_url) DO NOTHING`,
+      )
+      .bind(
+        feed.id,
+        feed.name,
+        feed.rssUrl,
+        feed.siteUrl,
+        feed.category,
+        feed.language,
+        feed.sourceWeight,
+        feed.enabled ? 1 : 0,
+        feed.etag,
+        feed.lastModified,
+        feed.lastPolledAt,
+        feed.lastSuccessAt,
+        feed.errorCount,
+        feed.lastErrorCode,
+        feed.createdAt,
+        feed.updatedAt,
+      )
+      .run();
+    return result.meta.changes === 1;
+  }
+
   async findById(id: string): Promise<Feed | null> {
     const row = await this.#db.prepare("SELECT * FROM feeds WHERE id = ?").bind(id).first<FeedRow>();
     return row === null ? null : mapFeed(row);
@@ -125,6 +163,52 @@ export class FeedsDao {
       .bind(limit)
       .all<FeedRow>();
     return result.results.map(mapFeed);
+  }
+
+  async list(query: FeedListQuery): Promise<Feed[]> {
+    if (!Number.isInteger(query.limit) || query.limit < 1) {
+      throw new RangeError("Feed list limit must be a positive integer");
+    }
+
+    const result = await this.#db
+      .prepare(
+        `SELECT * FROM feeds
+         WHERE (? IS NULL OR enabled = ?)
+           AND (? IS NULL OR id > ?)
+         ORDER BY id
+         LIMIT ?`,
+      )
+      .bind(
+        query.enabled === null ? null : query.enabled ? 1 : 0,
+        query.enabled ? 1 : 0,
+        query.afterId,
+        query.afterId,
+        query.limit,
+      )
+      .all<FeedRow>();
+    return result.results.map(mapFeed);
+  }
+
+  async update(feed: Feed): Promise<boolean> {
+    const result = await this.#db
+      .prepare(
+        `UPDATE feeds SET
+          name = ?, site_url = ?, category = ?, language = ?, source_weight = ?,
+          enabled = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        feed.name,
+        feed.siteUrl,
+        feed.category,
+        feed.language,
+        feed.sourceWeight,
+        feed.enabled ? 1 : 0,
+        feed.updatedAt,
+        feed.id,
+      )
+      .run();
+    return result.meta.changes === 1;
   }
 
   async bulkUpdatePollOutcomes(outcomes: readonly FeedPollOutcome[]): Promise<number> {

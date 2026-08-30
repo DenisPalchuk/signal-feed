@@ -118,3 +118,54 @@ Worker surface after Phase 0; their reproducible checks remain in `npm test`,
 `/cdn-cgi/handler/scheduled` for local scheduled testing when Wrangler is
 started with its scheduled-test mode; use the route Wrangler prints for the
 installed CLI version.
+
+## Feed administration API
+
+Every `/api/*` request requires the `ADMIN_API_TOKEN` Worker secret. The API
+fails closed when the secret is absent. Keep the token in an environment
+variable and never paste its value into shell history, documentation, URLs, or
+logs. For local development, copy `.dev.vars.example` to the gitignored
+`.dev.vars` and replace its placeholder. For a deployed Worker, set the secret
+with `npx wrangler secret put ADMIN_API_TOKEN`.
+
+The following examples assume the Worker is running on localhost and
+`ADMIN_API_TOKEN` is already present in the shell environment:
+
+```sh
+curl --fail-with-body \
+  --header "Authorization: Bearer ${ADMIN_API_TOKEN:?ADMIN_API_TOKEN is required}" \
+  http://localhost:8787/api/feeds
+
+curl --fail-with-body \
+  --request POST \
+  --header "Authorization: Bearer ${ADMIN_API_TOKEN:?ADMIN_API_TOKEN is required}" \
+  --header "Content-Type: application/json" \
+  --data '{"name":"Example Technology","rssUrl":"https://example.com/feed.xml","siteUrl":"https://example.com","category":"technology","language":"en","sourceWeight":1}' \
+  http://localhost:8787/api/feeds
+
+curl --fail-with-body \
+  --request PATCH \
+  --header "Authorization: Bearer ${ADMIN_API_TOKEN:?ADMIN_API_TOKEN is required}" \
+  --header "Content-Type: application/json" \
+  --data '{"category":"engineering","sourceWeight":0.8}' \
+  http://localhost:8787/api/feeds/FEED_ID
+
+curl --fail-with-body \
+  --request DELETE \
+  --header "Authorization: Bearer ${ADMIN_API_TOKEN:?ADMIN_API_TOKEN is required}" \
+  http://localhost:8787/api/feeds/FEED_ID
+
+curl --fail-with-body \
+  --request POST \
+  --header "Authorization: Bearer ${ADMIN_API_TOKEN:?ADMIN_API_TOKEN is required}" \
+  http://localhost:8787/api/pipeline/rss/poll
+
+curl --fail-with-body \
+  --header "Authorization: Bearer ${ADMIN_API_TOKEN:?ADMIN_API_TOKEN is required}" \
+  "http://localhost:8787/api/pipeline/runs?limit=20"
+```
+
+Feed deletion is a soft disable: it leaves existing articles intact. To use a
+different RSS URL, create a new feed and disable the old feed because `rssUrl`
+is immutable after registration. List feeds with the optional `enabled`,
+`limit`, and returned `cursor` query parameters.

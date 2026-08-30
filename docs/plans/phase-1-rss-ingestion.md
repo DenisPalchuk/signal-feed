@@ -768,11 +768,11 @@ duplicate ratio.
 
 ### Task 6: Add feed administration API
 
-- [ ] Add fail-closed bearer auth for all `/api/*` routes.
-- [ ] Add create/list/update/disable feed routes with explicit DTO validation.
-- [ ] Add manual poll and recent pipeline run routes.
-- [ ] Add stable error envelopes and API tests.
-- [ ] Document curl examples without real tokens.
+- [x] Add fail-closed bearer auth for all `/api/*` routes.
+- [x] Add create/list/update/disable feed routes with explicit DTO validation.
+- [x] Add manual poll and recent pipeline run routes.
+- [x] Add stable error envelopes and API tests.
+- [x] Document curl examples without real tokens.
 
 Результат: оператор управляет источниками и запускает smoke poll без D1 console.
 
