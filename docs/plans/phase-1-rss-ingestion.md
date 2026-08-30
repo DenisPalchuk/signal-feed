@@ -746,12 +746,12 @@ duplicate ratio.
 
 ### Task 4: Implement RSS fetch, parsing and article normalization
 
-- [ ] Add bounded native fetch adapter with conditional requests and redirects policy.
-- [ ] Add bounded local retry loop and Promise worker pool.
-- [ ] Add stable Feedsmith adapter behind normalized SDK types.
-- [ ] Add native URL normalization and Web Crypto hashes.
-- [ ] Add all feed fixtures and normalization unit tests.
-- [ ] Enforce response/item/text size limits before persistence.
+- [x] Add bounded native fetch adapter with conditional requests and redirects policy.
+- [x] Add bounded local retry loop and Promise worker pool.
+- [x] Add stable Feedsmith adapter behind normalized SDK types.
+- [x] Add native URL normalization and Web Crypto hashes.
+- [x] Add all feed fixtures and normalization unit tests.
+- [x] Enforce response/item/text size limits before persistence.
 
 Результат: heterogeneous feeds превращаются в bounded normalized Article candidates.
 

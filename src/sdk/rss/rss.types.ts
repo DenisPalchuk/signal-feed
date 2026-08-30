@@ -7,6 +7,12 @@ export type ParsedFeedItem = {
   publishedAt: string | null;
 };
 
+export type FeedFetchTarget = {
+  rssUrl: string;
+  etag: string | null;
+  lastModified: string | null;
+};
+
 export type FeedFetchResult =
   | {
       kind: "not-modified";
@@ -20,3 +26,36 @@ export type FeedFetchResult =
       lastModified: string | null;
       items: ParsedFeedItem[];
     };
+
+export type FeedErrorCode =
+  | "FEED_TIMEOUT"
+  | "FEED_NETWORK_ERROR"
+  | "FEED_HTTP_4XX"
+  | "FEED_HTTP_5XX"
+  | "FEED_RATE_LIMITED"
+  | "FEED_REDIRECTED"
+  | "FEED_TOO_LARGE"
+  | "FEED_UNSUPPORTED_CONTENT"
+  | "FEED_PARSE_ERROR";
+
+export class FeedError extends Error {
+  readonly code: FeedErrorCode;
+  readonly retryAfterMs: number | null;
+  readonly retryable: boolean;
+
+  constructor(
+    code: FeedErrorCode,
+    message: string,
+    options: { cause?: unknown; retryable?: boolean; retryAfterMs?: number | null } = {},
+  ) {
+    super(message, { cause: options.cause });
+    this.name = "FeedError";
+    this.code = code;
+    this.retryable = options.retryable ?? false;
+    this.retryAfterMs = options.retryAfterMs ?? null;
+  }
+}
+
+export interface FeedParser {
+  parse(document: string, maxItems: number): ParsedFeedItem[];
+}
