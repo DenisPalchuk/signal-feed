@@ -1,0 +1,28 @@
+{
+  "name": "signal-feed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "benchmark": "vitest run tests/benchmarks/quota-spike.test.ts --reporter=verbose",
+    "db:migrate:local": "wrangler d1 migrations apply signal-feed-local --local",
+    "deploy:dry-run": "wrangler deploy --dry-run --outdir dist",
+    "dev": "wrangler dev --local",
+    "test": "vitest run tests/runtime",
+    "test:integration": "vitest run tests/integration",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "feedsmith": "2.9.6"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.1.2",
+    "vite": "8.2.2",
+    "vitest": "4.1.11",
+    "typescript": "7.0.2",
+    "wrangler": "4.127.1"
+  }
+}

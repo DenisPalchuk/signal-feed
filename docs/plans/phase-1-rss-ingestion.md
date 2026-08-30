@@ -711,12 +711,12 @@ duplicate ratio.
 
 ### Task 1: Validate dependencies and Cloudflare quota envelope
 
-- [ ] Scaffold minimal Worker using native Workers APIs, stable Feedsmith and
+- [x] Scaffold minimal Worker using native Workers APIs, stable Feedsmith and
   native D1 binding.
-- [ ] Verify RSS/Atom/RDF/JSON parsing in the Workers runtime.
-- [ ] Benchmark 10/25/40 feeds and 2 000-item bulk insert.
-- [ ] Record CPU, subrequests, D1 queries, memory/bundle and safe limits.
-- [ ] Select Free or Paid Workers explicitly and document the cost impact.
+- [x] Verify RSS/Atom/RDF/JSON parsing in the Workers runtime.
+- [x] Benchmark 10/25/40 feeds and 2 000-item bulk insert.
+- [x] Record CPU, subrequests, D1 queries, memory/bundle and safe limits.
+- [x] Select Free or Paid Workers explicitly and document the cost impact.
 
 Результат: deployment tier и hard polling limits подтверждены измерениями.
 

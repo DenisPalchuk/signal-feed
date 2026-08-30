@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS spike_articles (
+  article_key TEXT PRIMARY KEY,
+  payload TEXT NOT NULL
+) WITHOUT ROWID;
