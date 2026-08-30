@@ -1,8 +1,16 @@
 import { loadRuntimeConfig, type ConfigBindings } from "./config";
+import { ArticlesDao } from "./dao/articles.dao";
+import { FeedsDao } from "./dao/feeds.dao";
+import { PipelineLockDao } from "./dao/pipeline-lock.dao";
+import { PipelineRunsDao } from "./dao/pipeline-runs.dao";
 import { createHealthRoutes } from "./routers/health.router";
 import { withErrorHandling } from "./routers/middlewares/errors.middleware";
 import { withRequestId, type FetchHandler } from "./routers/middlewares/request-id.middleware";
 import { createRouteDispatcher } from "./routers/router";
+import { RssClient } from "./sdk/rss/rss.client";
+import { ArticleIngestionService } from "./services/article-ingestion.service";
+import { ArticleNormalizationService } from "./services/article-normalization.service";
+import { FeedPollingService } from "./services/feed-polling.service";
 import { consoleLogger, type Logger } from "./shared/logger";
 
 export type Application = {
@@ -21,14 +29,37 @@ export function createApplication(
   const config = loadRuntimeConfig(bindings);
   const dispatch = createRouteDispatcher([...createHealthRoutes(config)]);
   const fetch = withRequestId(withErrorHandling(dispatch, logger));
+  const articlesDao = new ArticlesDao({ db: bindings.DB });
+  const feedsDao = new FeedsDao({ db: bindings.DB });
+  const pipelineLockDao = new PipelineLockDao({ db: bindings.DB });
+  const pipelineRunsDao = new PipelineRunsDao({ db: bindings.DB });
+  const articleIngestionService = new ArticleIngestionService({
+    articlesDao,
+    normalizationService: new ArticleNormalizationService(),
+  });
+  const rssClient = new RssClient({
+    maxItemsPerFeed: config.maxItemsPerFeed,
+    maxResponseBytes: config.maxFeedResponseBytes,
+    requestTimeoutMs: config.feedFetchTimeoutMs,
+    totalRetryBudgetMs: config.feedFetchTimeoutMs,
+    userAgent: `signal-feed/${config.appVersion}`,
+  });
+  const feedPollingService = new FeedPollingService({
+    articleIngestionService,
+    feedsDao,
+    logger,
+    maxFeedsPerRun: config.maxFeedsPerRun,
+    pipelineLockDao,
+    pipelineRunsDao,
+    pollConcurrency: config.pollConcurrency,
+    pollLeaseSeconds: config.pollLeaseSeconds,
+    rssClient,
+  });
 
   return {
     fetch,
-    async scheduled(controller) {
-      logger.info("scheduled_handler_pending", {
-        cron: controller.cron,
-        scheduledTime: controller.scheduledTime,
-      });
+    async scheduled(_controller) {
+      await feedPollingService.run("CRON");
     },
   };
 }

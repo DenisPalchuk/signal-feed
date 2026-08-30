@@ -757,12 +757,12 @@ duplicate ratio.
 
 ### Task 5: Build the idempotent polling pipeline
 
-- [ ] Implement lease-protected `FeedPollingService.run`.
-- [ ] Isolate per-feed failures and aggregate run outcomes.
-- [ ] Insert all new Articles with conflict-ignore before advancing feed metadata.
-- [ ] Persist run counters and structured logs.
-- [ ] Export the 15-minute `scheduled()` handler.
-- [ ] Add replay, overlap, partial failure and DB failure tests.
+- [x] Implement lease-protected `FeedPollingService.run`.
+- [x] Isolate per-feed failures and aggregate run outcomes.
+- [x] Insert all new Articles with conflict-ignore before advancing feed metadata.
+- [x] Persist run counters and structured logs.
+- [x] Export the 15-minute `scheduled()` handler.
+- [x] Add replay, overlap, partial failure and DB failure tests.
 
 Результат: cron безопасно повторяется и сохраняет каждый новый item один раз.
 
