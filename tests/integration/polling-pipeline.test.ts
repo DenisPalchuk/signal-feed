@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { applyD1Migrations } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import rss from "../fixtures/feeds/rss-2.xml?raw";
 import { ArticlesDao } from "../../src/dao/articles.dao";
 import { FeedsDao } from "../../src/dao/feeds.dao";
 import { PipelineLockDao } from "../../src/dao/pipeline-lock.dao";
@@ -62,7 +63,7 @@ describe("polling pipeline with D1", () => {
   });
 
   it("stores one row across replay and persists matching run counters", async () => {
-    await feedsDao.create(makeFeed());
+    await feedsDao.createIfAbsent(makeFeed());
     let runNumber = 0;
     const service = new FeedPollingService({
       articleIngestionService: new ArticleIngestionService({
@@ -84,6 +85,7 @@ describe("polling pipeline with D1", () => {
           finalUrl: "https://example.com/feed.xml",
           etag: '"version-1"',
           lastModified: null,
+          telemetry: { attempts: 1, retries: 0, bytesReceived: 100 },
           items: [{
             guid: "stable-guid",
             url: "https://example.com/story?utm_source=replay",
@@ -122,5 +124,41 @@ describe("polling pipeline with D1", () => {
     expect(await pipelineRunsDao.listRecent(1)).toEqual([
       expect.objectContaining({ trigger: "CRON", status: "SUCCEEDED", feedsAttempted: 0 }),
     ]);
+  });
+
+  it("runs the scheduled composition root through real RSS parsing and D1 replay", async () => {
+    await feedsDao.createIfAbsent(makeFeed());
+    let requestNumber = 0;
+    const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+      requestNumber += 1;
+      const headers = new Headers(init?.headers);
+      if (requestNumber === 2) {
+        expect(headers.get("if-none-match")).toBe('"fixture-v1"');
+      }
+      return new Response(rss, {
+        headers: {
+          "content-type": "application/rss+xml",
+          etag: '"fixture-v1"',
+        },
+      });
+    });
+    const app = createApplication(env, silentLogger, fetchFn);
+
+    await app.scheduled({} as ScheduledController);
+    await app.scheduled({} as ScheduledController);
+
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM articles WHERE status = 'NEW'",
+    ).first()).toMatchObject({ count: 3 });
+    expect(await pipelineRunsDao.listRecent(10)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ trigger: "CRON", status: "SUCCEEDED", itemsNew: 3 }),
+      expect.objectContaining({ trigger: "CRON", status: "SUCCEEDED", itemsDuplicate: 3 }),
+    ]));
+    expect(await feedsDao.findById("feed-replay")).toMatchObject({
+      etag: '"fixture-v1"',
+      errorCount: 0,
+      lastErrorCode: null,
+    });
   });
 });

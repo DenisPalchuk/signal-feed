@@ -2,7 +2,7 @@
 
 Дата: 2026-08-30
 
-Статус: готов к реализации
+Статус: локальная реализация завершена; Preview/production canary ожидает выполнения
 
 Scope первой фазы: реестр RSS-источников, polling раз в 15 минут, parsing,
 нормализация URL, дедупликация и сохранение новых Article в Cloudflare D1.
@@ -551,7 +551,9 @@ Stack traces, raw feed bodies и D1 messages клиенту не возвращ�
 - fixed current `compatibility_date` на момент implementation;
 - D1 binding `DB` и `migrations_dir = "migrations"`;
 - cron `*/15 * * * *` в production environment;
-- observability/logging enabled;
+- observability logs and traces explicitly enabled;
+- 100% trace sampling during the bounded Phase 1 canary, reviewed before the
+  feed set or number of pipeline phases grows;
 - preview/dev не получают production cron автоматически.
 
 ### Runtime config
@@ -595,6 +597,39 @@ env один раз на composition root и возвращает typed config.
 Per-feed warning содержит `runId`, `feedId`, hostname, attempt, duration,
 HTTP/error code. Не логировать full URL query, XML/JSON body, titles,
 descriptions, ETag value или bearer token.
+
+Cloudflare Workers Traces включаются явно через
+`observability.traces.enabled`; общий `observability.enabled` сам по себе
+включает только logs. Один invocation создаёт root span, а application code
+добавляет bounded custom spans:
+
+```text
+pipeline.rss.poll
+  pipeline.lock.acquire
+  pipeline.run.create
+  pipeline.feeds.select
+  pipeline.feeds.process
+    pipeline.feed.process
+      pipeline.feed.fetch_and_parse
+      pipeline.articles.normalize
+  pipeline.articles.persist
+  pipeline.feed_outcomes.persist
+  pipeline.run.finish
+  pipeline.lock.release
+```
+
+Каждый custom span содержит `pipeline.run_id`; phase/feed spans добавляют только
+bounded metadata: phase status, `feed.id`, hostname, item counters, normalized
+error code и D1 chunk count. Raw URL, feed body, title, description, ETag и
+exception message в span attributes не попадают. Автоматические fetch и D1
+spans должны оставаться вложенными в соответствующий custom span.
+
+Trace sampling не является источником точных business counters: `pipeline_runs`
+и D1 constraints остаются source of truth. Каждая следующая pipeline phase
+обязана определить span boundary, безопасные attributes и ожидаемую trace
+cardinality до реализации. При разделении pipeline между несколькими Worker
+invocations сквозная корреляция строится по собственному `runId`, даже если
+platform trace context не может быть продолжен вручную.
 
 Initial stable error taxonomy:
 
@@ -707,6 +742,15 @@ duplicate ratio.
 - Включить production cron сначала с малым feed set.
 - Наблюдать минимум 24 часа и повторно проверить quota profile.
 
+### Phase 1D — traces
+
+- Явно включить Workers Traces в каждом deployment environment.
+- Добавить custom spans для run, фаз, per-feed обработки и внешних зависимостей.
+- Проверить parent-child nesting автоматических fetch/D1 spans.
+- Проверить наличие `pipeline.run_id`, bounded attributes и отсутствие
+  чувствительных данных.
+- Зафиксировать число spans/run и пересмотреть sampling до расширения pipeline.
+
 ## Implementation Tasks
 
 ### Task 1: Validate dependencies and Cloudflare quota envelope
@@ -780,17 +824,20 @@ duplicate ratio.
 
 - [x] Configure separate preview/production D1 bindings and secrets (named
   environments configured; remote IDs and secret values require the operator).
-- [x] Apply migrations through explicit Wrangler commands (local migration
-  applied; remote application skipped - no authorized Cloudflare account).
+- [ ] Apply migrations to Preview and production through explicit Wrangler
+  commands (local migration applied; remote application requires an authorized
+  Cloudflare account).
 - [x] Run all validation commands and dry-run bundle inspection.
-- [x] Verify 3–5 real feeds of different formats in Preview (skipped - requires
-  remote deployment, credentials, and external feed checks).
-- [x] Enable production cron with a small feed set and observe 24 hours (skipped
-  - deployment and elapsed-time observation are not automatable here).
-- [x] Record actual quota/counter baseline in the runbook (local baseline and
-  deployed-metrics worksheet recorded; live baseline skipped - requires canary).
+- [ ] Verify 3–5 real feeds of different formats in Preview (requires remote
+  deployment, credentials, and external feed checks).
+- [ ] Enable production cron with a small feed set and observe 24 hours
+  (requires deployment and elapsed-time observation).
+- [ ] Record the actual deployed quota/counter baseline in the runbook (the
+  local baseline and deployed-metrics worksheet are present; live values await
+  the canary).
 
-Результат: production canary подтверждает 15-minute ingestion и zero duplicate rows.
+Ожидаемый результат: production canary подтверждает 15-minute ingestion и zero
+duplicate rows. Этот результат ещё не подтверждён.
 
 ## 19. Критерии готовности
 
@@ -812,6 +859,10 @@ duplicate ratio.
 - Cron overlap предотвращён lease, hard termination восстанавливается по expiry.
 - API закрыт bearer token и fail-closed без configured secret.
 - Logs и API errors не содержат secrets, raw feed body или article descriptions.
+- Traces включены явно; каждый pipeline и phase span коррелируется через `runId`.
+- Span attributes не содержат raw URLs, feed bodies, titles, descriptions,
+  ETag values, bearer tokens или exception messages.
+- Preview trace показывает custom phase spans и вложенные automatic fetch/D1 spans.
 - Counters `received/new/duplicate/failed` сходятся в acceptance test.
 - Выбранный Cloudflare plan и максимальный feed set подтверждены measurements;
   15-minute promise не выходит за доказанный envelope.
@@ -887,6 +938,8 @@ filtering и batch AI classification. Phase 1 не должна импортир
 - Cloudflare D1 JSON functions: <https://developers.cloudflare.com/d1/sql-api/query-json/>
 - Cloudflare D1 Worker API: <https://developers.cloudflare.com/d1/worker-api/>
 - Cloudflare Workers Web standards: <https://developers.cloudflare.com/workers/runtime-apis/web-standards/>
+- Cloudflare Workers Traces: <https://developers.cloudflare.com/workers/observability/traces/>
+- Cloudflare Workers custom spans: <https://developers.cloudflare.com/workers/observability/traces/custom-spans/>
 - Cloudflare D1 prepared statements: <https://developers.cloudflare.com/d1/worker-api/prepared-statements/>
 - Cloudflare Vitest integration: <https://developers.cloudflare.com/workers/testing/vitest-integration/>
 - Feedsmith: <https://github.com/macieklamberski/feedsmith>

@@ -27,6 +27,10 @@ const SUPPORTED_CONTENT_TYPES = new Set([
   "text/xml",
 ]);
 
+type FeedFetchAttemptResult =
+  | Omit<Extract<FeedFetchResult, { kind: "not-modified" }>, "telemetry">
+  | Omit<Extract<FeedFetchResult, { kind: "parsed" }>, "telemetry">;
+
 export type RssClientOptions = {
   fetchFn?: typeof fetch;
   parser?: FeedParser;
@@ -77,7 +81,11 @@ function httpError(response: Response, now: number): FeedError {
   return new FeedError("FEED_HTTP_4XX", `Feed request failed with status ${response.status}`);
 }
 
-async function readBoundedBody(response: Response, maximumBytes: number): Promise<string> {
+async function readBoundedBody(
+  response: Response,
+  maximumBytes: number,
+  onBytesReceived: (bytes: number) => void,
+): Promise<string> {
   const declaredLength = response.headers.get("content-length");
   if (declaredLength !== null && /^\d+$/u.test(declaredLength)) {
     if (Number(declaredLength) > maximumBytes) {
@@ -109,6 +117,7 @@ async function readBoundedBody(response: Response, maximumBytes: number): Promis
         break;
       }
       received += chunk.value.byteLength;
+      onBytesReceived(chunk.value.byteLength);
       if (received > maximumBytes) {
         await reader.cancel();
         throw new FeedError("FEED_TOO_LARGE", "Feed response exceeded the byte limit");
@@ -130,6 +139,11 @@ async function readBoundedBody(response: Response, maximumBytes: number): Promis
     }
     return document;
   } catch (error) {
+    try {
+      await reader.cancel();
+    } catch {
+      // Preserve the original stream/decode failure.
+    }
     if (error instanceof FeedError) {
       throw error;
     }
@@ -168,23 +182,54 @@ export class RssClient {
   }
 
   async fetchAndParse(target: FeedFetchTarget): Promise<FeedFetchResult> {
-    return retryTransient(
-      async ({ remainingMs }) => this.#fetchAttempt(target, remainingMs),
-      {
-        maxAttempts: this.#maxAttempts,
-        totalBudgetMs: this.#totalRetryBudgetMs,
-        shouldRetry: (error) => error instanceof FeedError && error.retryable,
-        retryDelayMs: (error, attempt) =>
-          error instanceof FeedError && error.retryAfterMs !== null
-            ? error.retryAfterMs
-            : 100 * 2 ** (attempt - 1),
-        ...(this.#delay === undefined ? {} : { delay: this.#delay }),
-        now: this.#now,
-      },
-    );
+    let attempts = 0;
+    let bytesReceived = 0;
+    try {
+      const result = await retryTransient<FeedFetchAttemptResult>(
+        async ({ attempt, remainingMs }) => {
+          attempts = attempt;
+          return this.#fetchAttempt(
+            target,
+            remainingMs,
+            (bytes) => {
+              bytesReceived += bytes;
+            },
+          );
+        },
+        {
+          maxAttempts: this.#maxAttempts,
+          totalBudgetMs: this.#totalRetryBudgetMs,
+          shouldRetry: (error) => error instanceof FeedError && error.retryable,
+          retryDelayMs: (error, attempt) =>
+            error instanceof FeedError && error.retryAfterMs !== null
+              ? error.retryAfterMs
+              : 100 * 2 ** (attempt - 1),
+          ...(this.#delay === undefined ? {} : { delay: this.#delay }),
+          now: this.#now,
+        },
+      );
+      return {
+        ...result,
+        telemetry: { attempts, retries: Math.max(0, attempts - 1), bytesReceived },
+      };
+    } catch (error) {
+      if (error instanceof FeedError) {
+        throw new FeedError(error.code, error.message, {
+          cause: error.cause,
+          retryable: error.retryable,
+          retryAfterMs: error.retryAfterMs,
+          telemetry: { attempts, retries: Math.max(0, attempts - 1), bytesReceived },
+        });
+      }
+      throw error;
+    }
   }
 
-  async #fetchAttempt(target: FeedFetchTarget, remainingMs: number): Promise<FeedFetchResult> {
+  async #fetchAttempt(
+    target: FeedFetchTarget,
+    remainingMs: number,
+    onBytesReceived: (bytes: number) => void,
+  ): Promise<FeedFetchAttemptResult> {
     const controller = new AbortController();
     const timeout = setTimeout(
       () => controller.abort(),
@@ -247,7 +292,11 @@ export class RssClient {
         );
       }
 
-      const document = await readBoundedBody(response, this.#maxResponseBytes);
+      const document = await readBoundedBody(
+        response,
+        this.#maxResponseBytes,
+        onBytesReceived,
+      );
       return {
         kind: "parsed",
         finalUrl: response.url || target.rssUrl,

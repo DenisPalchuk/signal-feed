@@ -1,5 +1,32 @@
 # AI News Aggregator — Technical Project Description
 
+## Current implementation
+
+Phase 1 RSS ingestion is implemented. The Worker provides an authenticated feed
+registry, scheduled and manual polling, RSS 2.0/Atom/RDF/JSON Feed parsing, URL
+normalization, D1-backed deduplication, pipeline run history, structured
+telemetry, and trace spans. The filtering, AI classification, story clustering,
+summaries, frontend, and notification features described later in this document
+remain roadmap work.
+
+Local development requires Node.js 22.12 or newer and a local D1 database. A
+production deployment requires Cloudflare Workers Paid, D1, and an
+`ADMIN_API_TOKEN` secret.
+
+```sh
+npm ci
+cp .dev.vars.example .dev.vars
+npm run db:migrate:local
+npm run typecheck
+npm test
+npm run test:integration
+npm run dev
+```
+
+Set a long random token in `.dev.vars`; never commit that file. See
+[`docs/runbooks/rss-ingestion.md`](docs/runbooks/rss-ingestion.md) for migration,
+deployment, smoke-test, canary, and rollback procedures.
+
 ## 1. Project Goal
 
 Build a personal news aggregator that automatically collects content from a large number of RSS sources, removes duplicates and low-value items, groups multiple articles covering the same event, and shows only genuinely important news in a heavily condensed form.
@@ -1321,18 +1348,28 @@ Separate queues and Workers can be introduced only if actual load requires them.
 
 # 40. API
 
-Minimal API:
+Implemented in Phase 1:
+
+```text
+GET /api/feeds
+POST /api/feeds
+PATCH /api/feeds/:id
+DELETE /api/feeds/:id
+POST /api/pipeline/rss/poll
+GET /api/pipeline/runs
+```
+
+Every `/api/*` route requires `Authorization: Bearer <ADMIN_API_TOKEN>`. Curl
+examples are maintained in
+[`docs/runbooks/rss-ingestion.md`](docs/runbooks/rss-ingestion.md).
+
+Planned for later phases:
 
 ```text
 GET /api/stories
 GET /api/stories/:id
 GET /api/categories
-GET /api/feeds
-
 POST /api/stories/:id/feedback
-
-POST /api/feeds
-DELETE /api/feeds/:id
 ```
 
 ---
@@ -2128,7 +2165,7 @@ Multiple tags can also be supported:
 
 ## Phase 1 — RSS Ingestion
 
-Implement:
+Implemented:
 
 ```text
 feeds
@@ -2142,6 +2179,32 @@ dedupe
 Result:
 
 > Every new RSS item is stored exactly once.
+
+## Phase 1.1 — Pipeline Observability
+
+Implemented:
+
+```text
+Cloudflare Workers Traces
+custom spans for pipeline phases
+runId correlation in every span
+phase duration, status, and item counters
+```
+
+Tracing contract for this and every following phase:
+
+```text
+one root span per pipeline run
+one span per phase and external dependency
+runId preserved across all phase boundaries
+bounded, non-sensitive span attributes
+sampling and trace volume included in the cost budget
+```
+
+Result:
+
+> Every pipeline run can be followed across phases, and bottlenecks or failures
+> can be localized without reconstructing the execution from logs alone.
 
 ## Phase 2 — AI Classification
 

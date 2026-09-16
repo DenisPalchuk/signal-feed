@@ -1,5 +1,3 @@
-export const INITIAL_SCHEMA_MIGRATION = "0001_initial.sql";
-
 export const INITIAL_SCHEMA_TABLES = [
   "articles",
   "feeds",

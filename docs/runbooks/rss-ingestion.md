@@ -92,6 +92,11 @@ to Cloudflare's current D1 rates. Review current prices before production:
 | `POLL_CONCURRENCY` | 5 | remains below the six simultaneous outgoing-connection limit |
 | `POLL_LEASE_SECONDS` | 600 | below the 15-minute schedule interval |
 
+The RSS client permits three attempts. Its total retry budget is derived as
+three attempt timeouts plus 300 ms for the bounded 100/200 ms backoffs (24.3 s
+at the default timeout), so a full first-attempt timeout does not suppress the
+configured retries.
+
 Forty feeds is the approved initial support envelope, not evidence that a
 larger set is safe. The preview canary must capture actual CPU time, wall time,
 memory outcomes, response bytes, external subrequests, D1 query/chunk counts,
@@ -238,8 +243,8 @@ rows as part of rollback.
 
 ## Canary quota and counter baseline
 
-The automated pre-canary baseline on 2026-08-30 is 55 unit/runtime tests and 19
-local-D1 integration tests passing, with a 406.77 KiB raw / 97.69 KiB gzip
+The automated pre-canary baseline is 62 unit/runtime tests and 22
+local-D1 integration tests passing, with a 418.53 KiB raw / 100.04 KiB gzip
 default-environment bundle. A local zero-feed scheduled smoke run completed as
 `SUCCEEDED` with feeds attempted/succeeded/failed `0/0/0` and items
 received/new/duplicate `0/0/0`. These results prove the local execution path;

@@ -28,8 +28,22 @@ describe("FeedsmithParser", () => {
     expect(items[0]?.description).toContain("realistic");
   });
 
-  it("enforces the item limit in the parser", () => {
-    expect(parser.parse(rss, 2).map((item) => item.guid)).toEqual(["rss-1", "rss-2"]);
+  it("keeps the newest dated items when a feed is ordered oldest-first", () => {
+    expect(parser.parse(rss, 2).map((item) => item.guid)).toEqual(["rss-3", "rss-2"]);
+  });
+
+  it("preserves document order as the fallback for undated items", () => {
+    const document = JSON.stringify({
+      version: "https://jsonfeed.org/version/1.1",
+      title: "Undated",
+      items: [
+        { id: "first", title: "First" },
+        { id: "second", title: "Second" },
+        { id: "third", title: "Third" },
+      ],
+    });
+
+    expect(parser.parse(document, 2).map((item) => item.guid)).toEqual(["first", "second"]);
   });
 
   it("maps invalid dates to null and retains items without a title for service-level skipping", () => {

@@ -118,6 +118,24 @@ function jsonItems(feed: DeepPartial<Json.Feed<string>>): ParsedFeedItem[] {
   }));
 }
 
+function newestItems(items: ParsedFeedItem[], maxItems: number): ParsedFeedItem[] {
+  if (items.length <= maxItems) {
+    return items;
+  }
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((left, right) => {
+      if (left.item.publishedAt === null && right.item.publishedAt === null) {
+        return left.index - right.index;
+      }
+      if (left.item.publishedAt === null) return 1;
+      if (right.item.publishedAt === null) return -1;
+      return right.item.publishedAt.localeCompare(left.item.publishedAt) || left.index - right.index;
+    })
+    .slice(0, maxItems)
+    .map(({ item }) => item);
+}
+
 export class FeedsmithParser implements FeedParser {
   parse(document: string, maxItems: number): ParsedFeedItem[] {
     if (!Number.isInteger(maxItems) || maxItems < 1) {
@@ -125,16 +143,16 @@ export class FeedsmithParser implements FeedParser {
     }
 
     try {
-      const parsed = parseFeed(document, { maxItems });
+      const parsed = parseFeed(document);
       switch (parsed.format) {
         case "rss":
-          return rssItems(parsed.feed).slice(0, maxItems);
+          return newestItems(rssItems(parsed.feed), maxItems);
         case "atom":
-          return atomItems(parsed.feed).slice(0, maxItems);
+          return newestItems(atomItems(parsed.feed), maxItems);
         case "rdf":
-          return rdfItems(parsed.feed).slice(0, maxItems);
+          return newestItems(rdfItems(parsed.feed), maxItems);
         case "json":
-          return jsonItems(parsed.feed).slice(0, maxItems);
+          return newestItems(jsonItems(parsed.feed), maxItems);
       }
     } catch (error) {
       if (error instanceof FeedError) {

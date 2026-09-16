@@ -1,4 +1,4 @@
-import type { FeedsDao } from "../dao/feeds.dao";
+import type { FeedsDao, FeedUpdate } from "../dao/feeds.dao";
 import type { Feed } from "../entities/feed";
 import { FeedNotFoundError, FeedUrlAlreadyExistsError } from "../shared/errors";
 
@@ -11,10 +11,7 @@ export type CreateFeedInput = {
   sourceWeight: number;
 };
 
-export type UpdateFeedInput = Partial<Pick<
-  Feed,
-  "category" | "enabled" | "language" | "name" | "siteUrl" | "sourceWeight"
->>;
+export type UpdateFeedInput = FeedUpdate;
 
 export type ListFeedsInput = {
   afterId: string | null;
@@ -23,7 +20,7 @@ export type ListFeedsInput = {
 };
 
 type FeedsServiceDependencies = {
-  feedsDao: Pick<FeedsDao, "createIfAbsent" | "findById" | "list" | "update">;
+  feedsDao: Pick<FeedsDao, "createIfAbsent" | "list" | "updateFields">;
   now?: () => Date;
   randomUuid?: () => string;
 };
@@ -71,18 +68,8 @@ export class FeedsService {
   }
 
   async update(id: string, input: UpdateFeedInput): Promise<Feed> {
-    const existing = await this.#feedsDao.findById(id);
-    if (existing === null) {
-      throw new FeedNotFoundError();
-    }
-    const updated: Feed = {
-      ...existing,
-      ...input,
-      id: existing.id,
-      rssUrl: existing.rssUrl,
-      updatedAt: this.#now().toISOString(),
-    };
-    if (!(await this.#feedsDao.update(updated))) {
+    const updated = await this.#feedsDao.updateFields(id, input, this.#now().toISOString());
+    if (updated === null) {
       throw new FeedNotFoundError();
     }
     return updated;

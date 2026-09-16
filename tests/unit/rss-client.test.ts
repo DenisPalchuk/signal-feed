@@ -48,7 +48,8 @@ describe("RssClient", () => {
       kind: "parsed",
       finalUrl: target.rssUrl,
       etag: '"new-etag"',
-      items: [{ guid: "rss-1" }, { guid: "rss-2" }],
+      items: [{ guid: "rss-3" }, { guid: "rss-2" }],
+      telemetry: { attempts: 1, retries: 0 },
     });
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
@@ -64,6 +65,7 @@ describe("RssClient", () => {
       kind: "not-modified",
       etag: '"same"',
       lastModified: target.lastModified,
+      telemetry: { attempts: 1, retries: 0, bytesReceived: 0 },
     });
     expect(parser.parse).not.toHaveBeenCalled();
   });
@@ -80,6 +82,8 @@ describe("RssClient", () => {
       .fetchAndParse(target);
 
     expect(result.kind).toBe("parsed");
+    expect(result.telemetry).toMatchObject({ attempts: 3, retries: 2 });
+    expect(result.telemetry.bytesReceived).toBeGreaterThan(0);
     expect(fetchFn).toHaveBeenCalledTimes(3);
     expect(delays).toEqual([100, 1_000]);
   });
@@ -146,6 +150,22 @@ describe("RssClient", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("cancels the response stream when UTF-8 decoding fails", async () => {
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0xff]));
+      },
+      cancel,
+    });
+
+    await expect(
+      client(async () => response(stream, 200, { "content-type": "application/xml" }))
+        .fetchAndParse(target),
+    ).rejects.toMatchObject({ code: "FEED_PARSE_ERROR" });
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
   it("maps an aborted fetch to a retryable bounded timeout", async () => {
     const fetchFn = vi.fn<typeof fetch>(async (_input, init) =>
       new Promise((_resolve, reject) => {
@@ -155,6 +175,24 @@ describe("RssClient", () => {
     await expect(
       client(fetchFn, { maxAttempts: 1, requestTimeoutMs: 5 }).fetchAndParse(target),
     ).rejects.toMatchObject({ code: "FEED_TIMEOUT", retryable: true });
+  });
+
+  it("retries a timed-out attempt while the total retry budget remains", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }),
+    );
+
+    await expect(
+      client(fetchFn, {
+        maxAttempts: 2,
+        requestTimeoutMs: 5,
+        totalRetryBudgetMs: 200,
+        delay: async () => undefined,
+      }).fetchAndParse(target),
+    ).rejects.toMatchObject({ code: "FEED_TIMEOUT", telemetry: { attempts: 2, retries: 1 } });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the timeout active while streaming the response body", async () => {

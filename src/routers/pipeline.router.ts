@@ -1,11 +1,11 @@
-import type { PipelineRunsDao } from "../dao/pipeline-runs.dao";
 import type { FeedPollingService } from "../services/feed-polling.service";
+import type { PipelineRunsService } from "../services/pipeline-runs.service";
 import type { RouteDefinition } from "./router";
 import { assertQueryKeys, boundedLimit } from "./validation";
 
 export function createPipelineRoutes(dependencies: {
   feedPollingService: Pick<FeedPollingService, "run">;
-  pipelineRunsDao: Pick<PipelineRunsDao, "listRecent">;
+  pipelineRunsService: Pick<PipelineRunsService, "listRecent">;
 }): RouteDefinition[] {
   return [
     {
@@ -24,7 +24,7 @@ export function createPipelineRoutes(dependencies: {
         const url = new URL(request.url);
         assertQueryKeys(url, ["limit"]);
         const limit = boundedLimit(url.searchParams.get("limit"), 20);
-        return Response.json({ runs: await dependencies.pipelineRunsDao.listRecent(limit) });
+        return Response.json({ runs: await dependencies.pipelineRunsService.listRecent(limit) });
       },
     },
   ];

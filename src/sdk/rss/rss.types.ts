@@ -13,11 +13,18 @@ export type FeedFetchTarget = {
   lastModified: string | null;
 };
 
+export type FeedFetchTelemetry = {
+  attempts: number;
+  retries: number;
+  bytesReceived: number;
+};
+
 export type FeedFetchResult =
   | {
       kind: "not-modified";
       etag: string | null;
       lastModified: string | null;
+      telemetry: FeedFetchTelemetry;
     }
   | {
       kind: "parsed";
@@ -25,6 +32,7 @@ export type FeedFetchResult =
       etag: string | null;
       lastModified: string | null;
       items: ParsedFeedItem[];
+      telemetry: FeedFetchTelemetry;
     };
 
 export type FeedErrorCode =
@@ -42,17 +50,24 @@ export class FeedError extends Error {
   readonly code: FeedErrorCode;
   readonly retryAfterMs: number | null;
   readonly retryable: boolean;
+  readonly telemetry: FeedFetchTelemetry;
 
   constructor(
     code: FeedErrorCode,
     message: string,
-    options: { cause?: unknown; retryable?: boolean; retryAfterMs?: number | null } = {},
+    options: {
+      cause?: unknown;
+      retryable?: boolean;
+      retryAfterMs?: number | null;
+      telemetry?: FeedFetchTelemetry;
+    } = {},
   ) {
     super(message, { cause: options.cause });
     this.name = "FeedError";
     this.code = code;
     this.retryable = options.retryable ?? false;
     this.retryAfterMs = options.retryAfterMs ?? null;
+    this.telemetry = options.telemetry ?? { attempts: 0, retries: 0, bytesReceived: 0 };
   }
 }
 

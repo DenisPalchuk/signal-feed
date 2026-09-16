@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { PartialArticleInsertError } from "../../src/dao/articles.dao";
 import type { Article } from "../../src/entities/article";
 import type { Feed } from "../../src/entities/feed";
 import type { PipelineRun } from "../../src/entities/pipeline-run";
@@ -82,17 +83,19 @@ describe("FeedPollingService", () => {
       normalizationService: normalizationService(),
     });
     let runNumber = 0;
+    const listEnabled = vi.fn(async () => [feed]);
+    const release = vi.fn(async () => true);
     const service = new FeedPollingService({
       articleIngestionService,
       feedsDao: {
-        listEnabled: vi.fn(async () => [feed]),
+        listEnabled,
         bulkUpdatePollOutcomes: vi.fn(async () => 1),
       },
       logger: logger(),
       maxFeedsPerRun: 40,
       pipelineLockDao: {
         acquire: vi.fn(async () => true),
-        release: vi.fn(async () => true),
+        release,
       },
       pipelineRunsDao: {
         create: vi.fn(async () => undefined),
@@ -106,6 +109,7 @@ describe("FeedPollingService", () => {
           finalUrl: feed.rssUrl,
           etag: '"v1"',
           lastModified: null,
+          telemetry: { attempts: 1, retries: 0, bytesReceived: 100 },
           items: [item],
         })),
       },
@@ -127,12 +131,17 @@ describe("FeedPollingService", () => {
       itemsDuplicate: 1,
     });
     expect(articleKeys).toHaveLength(1);
+    expect(listEnabled).toHaveBeenNthCalledWith(1, 40);
+    expect(listEnabled).toHaveBeenNthCalledWith(2, 40);
+    expect(release).toHaveBeenNthCalledWith(1, "rss-polling", "run-1");
+    expect(release).toHaveBeenNthCalledWith(2, "rss-polling", "run-2");
   });
 
   it("persists an overlapping run as skipped without selecting or fetching feeds", async () => {
     const listEnabled = vi.fn(async () => [makeFeed("unused")]);
     const fetchAndParse = vi.fn();
     const create = vi.fn(async (_run: PipelineRun) => undefined);
+    const release = vi.fn(async () => true);
     const log = logger();
     const service = new FeedPollingService({
       articleIngestionService: {
@@ -144,7 +153,7 @@ describe("FeedPollingService", () => {
       maxFeedsPerRun: 40,
       pipelineLockDao: {
         acquire: vi.fn(async () => false),
-        release: vi.fn(async () => true),
+        release,
       },
       pipelineRunsDao: { create, finish: vi.fn() },
       pollConcurrency: 5,
@@ -166,6 +175,7 @@ describe("FeedPollingService", () => {
     }));
     expect(listEnabled).not.toHaveBeenCalled();
     expect(fetchAndParse).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
   });
 
   it("isolates a failed feed, inserts first and then advances successful metadata", async () => {
@@ -174,6 +184,7 @@ describe("FeedPollingService", () => {
     const operations: string[] = [];
     const log = logger();
     const finish = vi.fn(async () => true);
+    const release = vi.fn(async () => true);
     const articleIngestionService = new ArticleIngestionService({
       articlesDao: {
         insertNew: vi.fn(async (articles) => {
@@ -202,7 +213,7 @@ describe("FeedPollingService", () => {
       maxFeedsPerRun: 40,
       pipelineLockDao: {
         acquire: vi.fn(async () => true),
-        release: vi.fn(async () => true),
+        release,
       },
       pipelineRunsDao: {
         create: vi.fn(async () => undefined),
@@ -213,13 +224,16 @@ describe("FeedPollingService", () => {
       rssClient: {
         fetchAndParse: vi.fn(async (target) => {
           if (target.rssUrl === bad.rssUrl) {
-            throw new FeedError("FEED_HTTP_5XX", "upstream detail must not be logged");
+            throw new FeedError("FEED_HTTP_5XX", "upstream detail must not be logged", {
+              telemetry: { attempts: 2, retries: 1, bytesReceived: 50 },
+            });
           }
           return {
             kind: "parsed" as const,
             finalUrl: good.rssUrl,
             etag: '"new"',
             lastModified: null,
+            telemetry: { attempts: 1, retries: 0, bytesReceived: 100 },
             items: [item],
           };
         }),
@@ -235,6 +249,10 @@ describe("FeedPollingService", () => {
       feedsFailed: 1,
       itemsReceived: 1,
       itemsNew: 1,
+      fetchAttempts: 3,
+      retryCount: 1,
+      bytesReceived: 150,
+      errorCounts: { FEED_HTTP_5XX: 1 },
       errorCode: "FEED_HTTP_5XX",
     });
     expect(operations).toEqual(["insert-articles", "update-feeds"]);
@@ -251,16 +269,26 @@ describe("FeedPollingService", () => {
     expect(log.warn).toHaveBeenCalledWith("rss_feed_failed", expect.objectContaining({
       feedId: "bad",
       hostname: "bad.example",
+      attempt: 2,
       errorCode: "FEED_HTTP_5XX",
+    }));
+    expect(log.info).toHaveBeenCalledWith("rss_poll_finished", expect.objectContaining({
+      d1QueryCount: 7,
+      fetchAttempts: 3,
+      retryCount: 1,
+      bytesReceived: 150,
+      errorCounts: { FEED_HTTP_5XX: 1 },
     }));
     expect(JSON.stringify(vi.mocked(log.warn).mock.calls)).not.toContain("secret");
     expect(JSON.stringify(vi.mocked(log.warn).mock.calls)).not.toContain("upstream detail");
+    expect(release).toHaveBeenCalledWith("rss-polling", "partial-run");
   });
 
   it("does not advance feed metadata when the article insert fails", async () => {
     const feed = makeFeed("database-failure");
     const bulkUpdatePollOutcomes = vi.fn(async () => 1);
     const finish = vi.fn(async () => true);
+    const release = vi.fn(async () => true);
     const articleIngestionService = new ArticleIngestionService({
       articlesDao: {
         insertNew: vi.fn(async () => {
@@ -279,7 +307,7 @@ describe("FeedPollingService", () => {
       maxFeedsPerRun: 40,
       pipelineLockDao: {
         acquire: vi.fn(async () => true),
-        release: vi.fn(async () => true),
+        release,
       },
       pipelineRunsDao: {
         create: vi.fn(async () => undefined),
@@ -293,6 +321,7 @@ describe("FeedPollingService", () => {
           finalUrl: feed.rssUrl,
           etag: '"unsafe-to-advance"',
           lastModified: null,
+          telemetry: { attempts: 1, retries: 0, bytesReceived: 100 },
           items: [item],
         })),
       },
@@ -311,6 +340,67 @@ describe("FeedPollingService", () => {
     expect(bulkUpdatePollOutcomes).not.toHaveBeenCalled();
     expect(finish).toHaveBeenCalledWith("database-run", expect.objectContaining({
       status: "FAILED",
+      errorCode: "DATABASE_ERROR",
+    }));
+    expect(release).toHaveBeenCalledWith("rss-polling", "database-run");
+  });
+
+  it("persists counters for chunks committed before a later insert failure", async () => {
+    const feed = makeFeed("partial-insert");
+    const finish = vi.fn(async () => true);
+    const service = new FeedPollingService({
+      articleIngestionService: new ArticleIngestionService({
+        articlesDao: {
+          insertNew: vi.fn(async () => {
+            throw new PartialArticleInsertError({
+              attempted: 1,
+              inserted: 1,
+              duplicates: 0,
+              chunks: 1,
+            }, new Error("later chunk failed"));
+          }),
+        },
+        normalizationService: normalizationService(),
+      }),
+      feedsDao: {
+        listEnabled: vi.fn(async () => [feed]),
+        bulkUpdatePollOutcomes: vi.fn(),
+      },
+      logger: logger(),
+      maxFeedsPerRun: 40,
+      pipelineLockDao: {
+        acquire: vi.fn(async () => true),
+        release: vi.fn(async () => true),
+      },
+      pipelineRunsDao: {
+        create: vi.fn(async () => undefined),
+        finish,
+      },
+      pollConcurrency: 5,
+      pollLeaseSeconds: 600,
+      rssClient: {
+        fetchAndParse: vi.fn(async () => ({
+          kind: "parsed" as const,
+          finalUrl: feed.rssUrl,
+          etag: null,
+          lastModified: null,
+          telemetry: { attempts: 1, retries: 0, bytesReceived: 100 },
+          items: [item],
+        })),
+      },
+      now: () => new Date(NOW),
+      randomUuid: () => "partial-insert-run",
+    });
+
+    await expect(service.run("CRON")).resolves.toMatchObject({
+      status: "FAILED",
+      itemsNew: 1,
+      itemsDuplicate: 0,
+      errorCode: "DATABASE_ERROR",
+    });
+    expect(finish).toHaveBeenCalledWith("partial-insert-run", expect.objectContaining({
+      itemsNew: 1,
+      itemsDuplicate: 0,
       errorCode: "DATABASE_ERROR",
     }));
   });
@@ -342,6 +432,7 @@ describe("FeedPollingService", () => {
           kind: "not-modified" as const,
           etag: '"same"',
           lastModified: null,
+          telemetry: { attempts: 1, retries: 0, bytesReceived: 0 },
         })),
       },
       now: () => new Date(NOW),
@@ -355,5 +446,71 @@ describe("FeedPollingService", () => {
     });
     expect(prepare).not.toHaveBeenCalled();
     expect(insertNew).not.toHaveBeenCalled();
+  });
+
+  it("fails a feed when every received item is invalid", async () => {
+    const feed = makeFeed("invalid-items");
+    const insertNew = vi.fn();
+    const bulkUpdatePollOutcomes = vi.fn(async () => 1);
+    const service = new FeedPollingService({
+      articleIngestionService: {
+        prepare: vi.fn(async () => ({
+          articles: [],
+          itemsReceived: 1,
+          itemsValid: 0,
+          itemsSkipped: 1,
+        })),
+        insertNew,
+      },
+      feedsDao: {
+        listEnabled: vi.fn(async () => [feed]),
+        bulkUpdatePollOutcomes,
+      },
+      logger: logger(),
+      maxFeedsPerRun: 40,
+      pipelineLockDao: {
+        acquire: vi.fn(async () => true),
+        release: vi.fn(async () => true),
+      },
+      pipelineRunsDao: {
+        create: vi.fn(async () => undefined),
+        finish: vi.fn(async () => true),
+      },
+      pollConcurrency: 5,
+      pollLeaseSeconds: 600,
+      rssClient: {
+        fetchAndParse: vi.fn(async () => ({
+          kind: "parsed" as const,
+          finalUrl: feed.rssUrl,
+          etag: null,
+          lastModified: null,
+          telemetry: { attempts: 1, retries: 0, bytesReceived: 50 },
+          items: [{ ...item, title: null }],
+        })),
+      },
+      now: () => new Date(NOW),
+      randomUuid: () => "invalid-items-run",
+    });
+
+    await expect(service.run("CRON")).resolves.toMatchObject({
+      status: "FAILED",
+      feedsAttempted: 1,
+      feedsSucceeded: 0,
+      feedsFailed: 1,
+      itemsReceived: 1,
+      itemsValid: 0,
+      itemsSkipped: 1,
+      itemsNew: 0,
+      errorCode: "FEED_NO_VALID_ITEMS",
+      errorCounts: { FEED_NO_VALID_ITEMS: 1 },
+    });
+    expect(insertNew).not.toHaveBeenCalled();
+    expect(bulkUpdatePollOutcomes).toHaveBeenCalledWith([
+      expect.objectContaining({
+        kind: "failure",
+        feedId: feed.id,
+        errorCode: "FEED_NO_VALID_ITEMS",
+      }),
+    ]);
   });
 });

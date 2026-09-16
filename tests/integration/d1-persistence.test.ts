@@ -113,7 +113,7 @@ describe("D1 persistence layer", () => {
       expect(names.has(index), `missing index ${index}`).toBe(true);
     }
 
-    await expect(feedsDao.create(makeFeed("bad-weight", { sourceWeight: 1.1 }))).rejects.toThrow(
+    await expect(feedsDao.createIfAbsent(makeFeed("bad-weight", { sourceWeight: 1.1 }))).rejects.toThrow(
       /CHECK constraint failed/,
     );
     await expect(
@@ -130,17 +130,34 @@ describe("D1 persistence layer", () => {
 
   it("maps feeds and rejects duplicate registry URLs", async () => {
     const feed = makeFeed("feed-1", { enabled: false, errorCount: 2 });
-    await feedsDao.create(feed);
+    await feedsDao.createIfAbsent(feed);
 
-    await expect(
-      feedsDao.create(makeFeed("feed-2", { rssUrl: feed.rssUrl })),
-    ).rejects.toThrow(/UNIQUE constraint failed/);
+    await expect(feedsDao.createIfAbsent(makeFeed("feed-2", { rssUrl: feed.rssUrl })))
+      .resolves.toBe(false);
     expect(await feedsDao.findById(feed.id)).toEqual(feed);
     expect(await feedsDao.listEnabled(10)).toEqual([]);
   });
 
+  it("bounds enabled-feed selection and applies concurrent partial updates without lost fields", async () => {
+    await Promise.all([
+      feedsDao.createIfAbsent(makeFeed("feed-1")),
+      feedsDao.createIfAbsent(makeFeed("feed-2")),
+      feedsDao.createIfAbsent(makeFeed("feed-3")),
+    ]);
+
+    expect(await feedsDao.listEnabled(2)).toHaveLength(2);
+    await Promise.all([
+      feedsDao.updateFields("feed-1", { name: "Renamed" }, "2026-08-30T18:01:00.000Z"),
+      feedsDao.updateFields("feed-1", { category: "science" }, "2026-08-30T18:01:00.000Z"),
+    ]);
+    expect(await feedsDao.findById("feed-1")).toMatchObject({
+      name: "Renamed",
+      category: "science",
+    });
+  });
+
   it("bulk-inserts new articles and reports a complete replay as duplicates", async () => {
-    await feedsDao.create(makeFeed("feed-1"));
+    await feedsDao.createIfAbsent(makeFeed("feed-1"));
     const articles = Array.from({ length: 25 }, (_, index) => makeArticle(index));
 
     expect(await articlesDao.insertNew(articles)).toEqual({
@@ -163,7 +180,7 @@ describe("D1 persistence layer", () => {
   });
 
   it("ignores duplicate keys inside a batch and under concurrent replay", async () => {
-    await feedsDao.create(makeFeed("feed-1"));
+    await feedsDao.createIfAbsent(makeFeed("feed-1"));
     const duplicateInput = [makeArticle(1), makeArticle(2, "feed-1", { articleKey: "key-1" })];
     expect(await articlesDao.insertNew(duplicateInput)).toMatchObject({
       attempted: 2,
@@ -185,7 +202,7 @@ describe("D1 persistence layer", () => {
   });
 
   it("splits bounded article payloads into predictable chunks", async () => {
-    await feedsDao.create(makeFeed("feed-1"));
+    await feedsDao.createIfAbsent(makeFeed("feed-1"));
     const description = "x".repeat(Math.floor(ARTICLE_INSERT_MAX_JSON_BYTES / 2));
     const articles = [0, 1, 2].map((index) => makeArticle(index, "feed-1", {
       rssDescription: description,
@@ -199,6 +216,21 @@ describe("D1 persistence layer", () => {
     });
   });
 
+  it("reports rows committed before a later article chunk fails", async () => {
+    await feedsDao.createIfAbsent(makeFeed("feed-1"));
+    const description = "x".repeat(Math.floor(ARTICLE_INSERT_MAX_JSON_BYTES / 2));
+    const articles = [
+      makeArticle(1, "feed-1", { rssDescription: description }),
+      makeArticle(2, "missing-feed", { rssDescription: description }),
+    ];
+
+    await expect(articlesDao.insertNew(articles)).rejects.toMatchObject({
+      result: { attempted: 1, inserted: 1, duplicates: 0, chunks: 1 },
+    });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM articles").first())
+      .toMatchObject({ count: 1 });
+  });
+
   it("enforces the article foreign key", async () => {
     await expect(articlesDao.insertNew([makeArticle(1, "missing-feed")])).rejects.toThrow(
       /FOREIGN KEY constraint failed/,
@@ -206,11 +238,11 @@ describe("D1 persistence layer", () => {
   });
 
   it("bulk-updates successful and failed feed outcomes", async () => {
-    await feedsDao.create(makeFeed("success", {
+    await feedsDao.createIfAbsent(makeFeed("success", {
       errorCount: 3,
       lastErrorCode: "FEED_TIMEOUT",
     }));
-    await feedsDao.create(makeFeed("failure", {
+    await feedsDao.createIfAbsent(makeFeed("failure", {
       etag: "old-etag",
       lastModified: "old-modified",
       lastSuccessAt: CREATED_AT,

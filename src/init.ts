@@ -15,7 +15,9 @@ import { ArticleIngestionService } from "./services/article-ingestion.service";
 import { ArticleNormalizationService } from "./services/article-normalization.service";
 import { FeedPollingService } from "./services/feed-polling.service";
 import { FeedsService } from "./services/feeds.service";
+import { PipelineRunsService } from "./services/pipeline-runs.service";
 import { consoleLogger, type Logger } from "./shared/logger";
+import { workerTracer } from "./shared/tracing";
 
 export type Application = {
   fetch: FetchHandler;
@@ -29,6 +31,7 @@ export type ApplicationBindings = ConfigBindings & {
 export function createApplication(
   bindings: ApplicationBindings,
   logger: Logger = consoleLogger,
+  fetchFn: typeof fetch = fetch,
 ): Application {
   const config = loadRuntimeConfig(bindings);
   const articlesDao = new ArticlesDao({ db: bindings.DB });
@@ -40,10 +43,11 @@ export function createApplication(
     normalizationService: new ArticleNormalizationService(),
   });
   const rssClient = new RssClient({
+    fetchFn,
     maxItemsPerFeed: config.maxItemsPerFeed,
     maxResponseBytes: config.maxFeedResponseBytes,
     requestTimeoutMs: config.feedFetchTimeoutMs,
-    totalRetryBudgetMs: config.feedFetchTimeoutMs,
+    totalRetryBudgetMs: config.feedFetchTimeoutMs * 3 + 300,
     userAgent: `signal-feed/${config.appVersion}`,
   });
   const feedPollingService = new FeedPollingService({
@@ -56,12 +60,14 @@ export function createApplication(
     pollConcurrency: config.pollConcurrency,
     pollLeaseSeconds: config.pollLeaseSeconds,
     rssClient,
+    tracer: workerTracer,
   });
   const feedsService = new FeedsService({ feedsDao });
+  const pipelineRunsService = new PipelineRunsService({ pipelineRunsDao });
   const dispatch = createRouteDispatcher([
     ...createHealthRoutes(config),
     ...createFeedRoutes(feedsService),
-    ...createPipelineRoutes({ feedPollingService, pipelineRunsDao }),
+    ...createPipelineRoutes({ feedPollingService, pipelineRunsService }),
   ]);
   const fetch = withRequestId(
     withErrorHandling(withApiAuth(dispatch, config.adminApiToken), logger),

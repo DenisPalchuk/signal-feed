@@ -43,6 +43,11 @@ export type FeedListQuery = {
   limit: number;
 };
 
+export type FeedUpdate = Partial<Pick<
+  Feed,
+  "category" | "enabled" | "language" | "name" | "siteUrl" | "sourceWeight"
+>>;
+
 function mapFeed(row: FeedRow): Feed {
   return {
     id: row.id,
@@ -79,36 +84,6 @@ export class FeedsDao {
 
   constructor({ db }: DaoDependencies) {
     this.#db = db;
-  }
-
-  async create(feed: Feed): Promise<void> {
-    await this.#db
-      .prepare(
-        `INSERT INTO feeds (
-          id, name, rss_url, site_url, category, language, source_weight, enabled,
-          etag, last_modified, last_polled_at, last_success_at, error_count,
-          last_error_code, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        feed.id,
-        feed.name,
-        feed.rssUrl,
-        feed.siteUrl,
-        feed.category,
-        feed.language,
-        feed.sourceWeight,
-        feed.enabled ? 1 : 0,
-        feed.etag,
-        feed.lastModified,
-        feed.lastPolledAt,
-        feed.lastSuccessAt,
-        feed.errorCount,
-        feed.lastErrorCode,
-        feed.createdAt,
-        feed.updatedAt,
-      )
-      .run();
   }
 
   async createIfAbsent(feed: Feed): Promise<boolean> {
@@ -189,26 +164,27 @@ export class FeedsDao {
     return result.results.map(mapFeed);
   }
 
-  async update(feed: Feed): Promise<boolean> {
-    const result = await this.#db
-      .prepare(
-        `UPDATE feeds SET
-          name = ?, site_url = ?, category = ?, language = ?, source_weight = ?,
-          enabled = ?, updated_at = ?
-         WHERE id = ?`,
-      )
-      .bind(
-        feed.name,
-        feed.siteUrl,
-        feed.category,
-        feed.language,
-        feed.sourceWeight,
-        feed.enabled ? 1 : 0,
-        feed.updatedAt,
-        feed.id,
-      )
-      .run();
-    return result.meta.changes === 1;
+  async updateFields(id: string, update: FeedUpdate, updatedAt: string): Promise<Feed | null> {
+    const assignments: string[] = [];
+    const values: Array<number | string | null> = [];
+    const add = (column: string, value: number | string | null): void => {
+      assignments.push(`${column} = ?`);
+      values.push(value);
+    };
+
+    if (Object.hasOwn(update, "name")) add("name", update.name as string);
+    if (Object.hasOwn(update, "siteUrl")) add("site_url", update.siteUrl as string | null);
+    if (Object.hasOwn(update, "category")) add("category", update.category as string | null);
+    if (Object.hasOwn(update, "language")) add("language", update.language as string | null);
+    if (Object.hasOwn(update, "sourceWeight")) add("source_weight", update.sourceWeight as number);
+    if (Object.hasOwn(update, "enabled")) add("enabled", update.enabled ? 1 : 0);
+    add("updated_at", updatedAt);
+
+    const row = await this.#db
+      .prepare(`UPDATE feeds SET ${assignments.join(", ")} WHERE id = ? RETURNING *`)
+      .bind(...values, id)
+      .first<FeedRow>();
+    return row === null ? null : mapFeed(row);
   }
 
   async bulkUpdatePollOutcomes(outcomes: readonly FeedPollOutcome[]): Promise<number> {
