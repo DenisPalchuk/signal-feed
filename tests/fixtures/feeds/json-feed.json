@@ -1,0 +1,11 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Signal Feed JSON",
+  "home_page_url": "https://example.com/json",
+  "feed_url": "https://example.com/json/feed.json",
+  "items": [
+    {"id":"json-1","title":"First JSON article","url":"https://example.com/json/1","content_text":"A realistic short description.","date_published":"2026-08-30T08:00:00Z"},
+    {"id":"json-2","title":"Second JSON article","url":"https://example.com/json/2","content_text":"Another realistic short description.","date_published":"2026-08-30T08:15:00Z"},
+    {"id":"json-3","title":"Third JSON article","url":"https://example.com/json/3","content_text":"A final realistic short description.","date_published":"2026-08-30T08:30:00Z"}
+  ]
+}

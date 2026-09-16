@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://example.com/rdf"><title>Signal Feed RDF</title><link>https://example.com/rdf</link><description>RDF quota fixture</description><items><rdf:Seq><rdf:li resource="https://example.com/rdf/1"/><rdf:li resource="https://example.com/rdf/2"/><rdf:li resource="https://example.com/rdf/3"/></rdf:Seq></items></channel>
+  <item rdf:about="https://example.com/rdf/1"><title>First RDF article</title><link>https://example.com/rdf/1</link><description>A realistic short description.</description><dc:date>2026-08-30T08:00:00Z</dc:date></item>
+  <item rdf:about="https://example.com/rdf/2"><title>Second RDF article</title><link>https://example.com/rdf/2</link><description>Another realistic short description.</description><dc:date>2026-08-30T08:15:00Z</dc:date></item>
+  <item rdf:about="https://example.com/rdf/3"><title>Third RDF article</title><link>https://example.com/rdf/3</link><description>A final realistic short description.</description><dc:date>2026-08-30T08:30:00Z</dc:date></item>
+</rdf:RDF>

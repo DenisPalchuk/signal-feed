@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Signal Feed Atom</title>
+  <id>https://example.com/atom</id>
+  <updated>2026-08-30T08:30:00Z</updated>
+  <link href="https://example.com/atom" />
+  <entry><title>First Atom article</title><id>atom-1</id><updated>2026-08-30T08:00:00Z</updated><link href="https://example.com/atom/1"/><summary>A realistic short summary.</summary></entry>
+  <entry><title>Second Atom article</title><id>atom-2</id><updated>2026-08-30T08:15:00Z</updated><link href="https://example.com/atom/2"/><summary>Another realistic short summary.</summary></entry>
+  <entry><title>Third Atom article</title><id>atom-3</id><updated>2026-08-30T08:30:00Z</updated><link href="https://example.com/atom/3"/><summary>A final realistic short summary.</summary></entry>
+</feed>
